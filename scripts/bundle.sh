@@ -35,16 +35,30 @@ if output.is_symlink():
     raise SystemExit(f"Refusing to write through a bundle output symlink: {output}")
 output.mkdir(parents=True, exist_ok=True)
 destination = output / (name + ".app")
+icon_source = Path("desktop/assets/TankWar.svg")
+icon_file = icon_source.with_suffix(".icns").name
 version = re.match(r"\d+\.\d+\.\d+", package["version"]).group()
 info = dict(CFBundlePackageType="APPL", CFBundleInfoDictionaryVersion="6.0",
             CFBundleName=name, CFBundleDisplayName=name, CFBundleIdentifier=bundle_id,
             CFBundleExecutable=binary_name, CFBundleShortVersionString=version,
-            CFBundleVersion=version, MacOSAppFrameGenerated=True)
+            CFBundleVersion=version, CFBundleIconFile=icon_file, MacOSAppFrameGenerated=True)
 
 with tempfile.TemporaryDirectory(dir=output) as staging:
     app = Path(staging) / destination.name
     contents = app / "Contents"
     (contents / "MacOS").mkdir(parents=True)
+    resources = contents / "Resources"
+    resources.mkdir()
+    iconset = Path(staging) / "TankWar.iconset"
+    iconset.mkdir()
+    for size in (16, 32, 128, 256, 512):
+        source = icon_source.with_name("TankWar-small.svg") if size == 16 else icon_source
+        for scale, suffix in ((1, ""), (2, "@2x")):
+            pixels = str(size * scale)
+            png = iconset / f"icon_{size}x{size}{suffix}.png"
+            subprocess.run(["sips", "-s", "format", "png", "-z", pixels, pixels, source,
+                            "--out", png], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["iconutil", "-c", "icns", iconset, "-o", resources / icon_file], check=True)
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
     shutil.copy2(binary, contents / "MacOS" / binary_name)
     subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
@@ -60,6 +74,8 @@ with tempfile.TemporaryDirectory(dir=output) as staging:
         expected = {"Contents", "Contents/Info.plist", "Contents/MacOS",
                     "Contents/MacOS/" + str(old.get("CFBundleExecutable")),
                     "Contents/_CodeSignature", "Contents/_CodeSignature/CodeResources"}
+        if old.get("CFBundleIconFile") == icon_file:
+            expected.update({"Contents/Resources", "Contents/Resources/" + icon_file})
         files = list(destination.rglob("*"))
         if (old.get("MacOSAppFrameGenerated") is not True or any(p.is_symlink() for p in files)
                 or {str(p.relative_to(destination)) for p in files} != expected):

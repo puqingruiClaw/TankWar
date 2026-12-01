@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1024" height="1024" viewBox="0 0 256 256">
+  <title>TankWar</title>
+  <defs>
+    <path id="tile" d="M80 22H176C197 22 209 25 219 35S234 58 234 80V176C234 198 231 211 220 221S197 235 176 235H80C58 235 45 232 35 222S22 199 22 176V80C22 58 25 45 35 35S58 22 80 22Z"/>
+    <linearGradient id="enamel" x1="0" y1="0" x2="0.82" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#354941"/>
+      <stop offset=".46" stop-color="#20342D"/>
+      <stop offset="1" stop-color="#10231E"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".34" y2="1">
+      <stop stop-color="#728379"/>
+      <stop offset=".48" stop-color="#43584C"/>
+      <stop offset="1" stop-color="#15251F"/>
+    </linearGradient>
+    <linearGradient id="bronze" x1="0" y1="0" x2=".87" y2="1">
+      <stop stop-color="#E4C381"/>
+      <stop offset=".5" stop-color="#C59D59"/>
+      <stop offset="1" stop-color="#927045"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".72" y2="1">
+      <stop stop-color="#FFECB4"/>
+      <stop offset=".43" stop-color="#F3D58D"/>
+      <stop offset="1" stop-color="#D9AD60"/>
+    </linearGradient>
+
+    <!-- The paired tracks echo the separated tread bands of the player sprite. -->
+    <path id="track" d="M83 93H94Q96 93 96 95V183Q96 186 93 186H83L77 180V164H85V160H77V141H85V137H77V118H85V114H77V101Z"/>
+    <path id="hull" d="M110 90H146L155 101V171L146 180H110L101 171V101Z"/>
+    <path id="turret" d="M121 52Q121 50 123 50H133Q135 50 135 52V108H141L150 119V142L140 154H116L106 144V119L115 108H121Z"/>
+  </defs>
+
+  <use xlink:href="#tile" transform="translate(0 2)" fill="#05150D" opacity=".18"/>
+  <use xlink:href="#tile" fill="url(#enamel)" stroke="url(#rim)" stroke-width=".85"/>
+
+  <g transform="translate(2 -3) rotate(34 128 130)">
+    <g fill="#091C14" opacity=".65" transform="translate(1.5 2.4)">
+      <use xlink:href="#track"/>
+      <use xlink:href="#track" transform="translate(256) scale(-1 1)"/>
+      <use xlink:href="#hull"/>
+      <use xlink:href="#turret"/>
+    </g>
+    <use xlink:href="#track" fill="url(#bronze)"/>
+    <use xlink:href="#track" transform="translate(256) scale(-1 1)" fill="url(#bronze)"/>
+    <use xlink:href="#hull" fill="url(#bronze)"/>
+    <path d="M108 142V120L116 110H141L151 120V145L140 157H117Z" fill="#694E32" opacity=".75"/>
+    <use xlink:href="#turret" fill="url(#gold)"/>
+    <path d="M123 51H125V110H116L107 120V143L106 144V119L115 108H121V53Q121 51 123 51Z" fill="#FFF0C4" opacity=".72"/>
+    <path d="M110 164H146L143 167H113Z" fill="#624F34"/>
+  </g>
+</svg>

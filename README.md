@@ -12,7 +12,9 @@ TankWar 桌面版是一款用 Rust 编写的原生 macOS 街机游戏。守住�
 cargo run --locked --release
 ```
 
-执行 `./scripts/bundle.sh` 可生成适用于当前 Mac 架构、带本机 ad hoc 签名的 `target/bundle/TankWar.app`。双击应用包或运行 `open target/bundle/TankWar.app` 即可游玩。打包使用系统 Python 3 和 `codesign`，游戏运行时无需 Node.js 或 Rust 工具链。
+执行 `./scripts/bundle.sh` 可生成适用于当前 Mac 架构、带本机 ad hoc 签名的 `target/bundle/TankWar.app`。双击应用包或运行 `open target/bundle/TankWar.app` 即可游玩，游戏运行时无需 Node.js 或 Rust 工具链。
+
+打包脚本使用系统 Python 3，通过 `sips` 和 `iconutil` 生成 16 至 1024 像素的 Finder 与 Dock 图标，再使用 `codesign` 签名。`desktop/assets/` 中的 `TankWar-small.svg` 用于 16 点的普通屏与 Retina 图标，其余尺寸使用 `TankWar.svg`。
 
 | 操作 | 按键 |
 | --- | --- |
