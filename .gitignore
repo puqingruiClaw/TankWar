@@ -23,3 +23,7 @@ coverage
 *.njsproj
 *.sln
 *.sw?
+
+# Native desktop builds and local verification
+/target/
+/.tmp/

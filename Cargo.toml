@@ -1,0 +1,27 @@
+[package]
+name = "tankwar"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+build = "desktop/build.rs"
+
+[[bin]]
+name = "tankwar"
+path = "desktop/main.rs"
+
+[package.metadata.macos]
+display-name = "TankWar"
+bundle-id = "com.puqingrui.tankwar"
+
+[dependencies]
+frame-macos = { git = "https://github.com/puqingruiClaw/MacOSAppFrame.git", rev = "99d2fe3a7c1986209b77dc021c4fffc5418c427e" }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDate", "NSGeometry", "NSNotification", "NSObject", "NSString", "NSTimer"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSGraphicsContext", "NSResponder", "NSSound", "NSView", "NSWindow", "objc2-core-graphics"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGContext"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+serde_json = "1"
