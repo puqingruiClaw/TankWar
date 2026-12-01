@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 256 256">
+  <title>TankWar, 16-point icon</title>
+  <defs>
+    <linearGradient id="enamel" x2=".82" y2="1">
+      <stop stop-color="#354941"/>
+      <stop offset="1" stop-color="#10231E"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#enamel)" d="M77 20H179Q236 20 236 77V179Q236 236 179 236H77Q20 236 20 179V77Q20 20 77 20Z"/>
+  <!-- Broader tracks, open channels, and a single turret keep the silhouette legible at 1x. -->
+  <g transform="translate(2 -3) rotate(34 128 130)">
+    <path fill="#D4AC69" d="M77 93H90V183H77L69 175V150H77V144H69V102ZM166 93H179L187 102V144H179V150H187V175L179 183H166Z"/>
+    <path fill="#BE975A" d="M113 93H143L152 104V167L142 177H114L104 167V104Z"/>
+    <path fill="#FFE4A4" d="M118 46H138V105L147 114V141L138 150H118L109 141V114L118 105Z"/>
+  </g>
+</svg>

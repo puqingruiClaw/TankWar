@@ -1,7 +1,40 @@
 # TankWar · 坦克大战
 
+TankWar 桌面版是一款用 Rust 编写的原生 macOS 街机游戏。守住地图底部的基地，在 10 个关卡中击退敌军。MacOSAppFrame 管理窗口和菜单，AppKit 与 Core Graphics 绘制战场，Rust 合成音乐和音效。游戏可离线运行。
+
+## 运行 macOS 桌面版
+
+开发环境需要 macOS、Xcode 或 Command Line Tools，以及 Rust 1.89 或更新版本。首次构建需要有权读取 Cargo 清单中固定版本的私有 MacOSAppFrame 仓库。使用本机 Git 凭据时可在当前终端先执行 `export CARGO_NET_GIT_FETCH_WITH_CLI=true`。
+
+从仓库根目录运行：
+
+```sh
+cargo run --locked --release
+```
+
+执行 `./scripts/bundle.sh` 可生成适用于当前 Mac 架构、带本机 ad hoc 签名的 `target/bundle/TankWar.app`。双击应用包或运行 `open target/bundle/TankWar.app` 即可游玩，游戏运行时无需 Node.js 或 Rust 工具链。
+
+打包脚本使用系统 Python 3，通过 `sips` 和 `iconutil` 生成 16 至 1024 像素的 Finder 与 Dock 图标，再使用 `codesign` 签名。`desktop/assets/` 中的 `TankWar-small.svg` 用于 16 点的普通屏与 Retina 图标，其余尺寸使用 `TankWar.svg`。
+
+| 操作 | 按键 |
+| --- | --- |
+| 选择菜单、确认 | ↑ / ↓，Enter |
+| 移动、射击 | 方向键或 WASD 移动，点按空格或 J 射击 |
+| 暂停、继续 | Esc；暂停时按 Q 返回菜单 |
+| 开关声音 | M |
+| 登记三字母昵称 | 直接输入，或用方向键选字，Enter 保存 |
+| 关窗、退出 | ⌘W，⌘Q |
+
+离开游戏窗口会暂停战局。点击 Dock 图标可恢复窗口，再按 Esc 继续。本地前十名和声音设置保存在用户资源库的 `Application Support/com.puqingrui.tankwar/profile.json`；桌面版使用独立存档。
+
+桌面版沿用网页版的 10 张地图、敌军队列和计分规则。冰面按关卡提示实现了短距离滑行，松开方向键后仍会滑行约 0.18 秒。
+
+原生实现位于 `desktop/`。UI 层的 `ui.rs` 和 `render/` 处理输入和绘制，`session.rs` 连接界面与游戏规则，`game/` 和 `levels.rs` 负责模拟和关卡数据。`storage.rs`、`audio.rs` 负责本机存档和音频，单机版可以离线游玩。从仓库根目录运行 `cargo test --locked` 检查游戏规则和存档，运行 `cargo clippy --locked --all-targets -- -D warnings` 检查代码。
+
+## 原网页版
+
 > 用 Vite + React + TypeScript + Canvas 2D 复刻的网页版 **Battle City**。
-> 5 关手工关卡、AI 敌军、道具、排行榜、纯键盘操控，一份 `dist/` 就能扔到任意静态托管。
+> 10 关手工关卡、AI 敌军、道具、排行榜、纯键盘操控，一份 `dist/` 就能扔到任意静态托管。
 
 **版本**：v1.0.0（2026-07-29 发布）
 **在线体验**：本地 `pnpm preview` 或按 [§4 部署](#4-部署) 一键 Import 到 Vercel。
@@ -29,7 +62,7 @@
 | `Enter`   | 结算页 RETRY / REPLAY · 昵称提交 |
 | `M`       | 静音切换                         |
 
-**目标**：护住基地 🦅、击毁全部敌军后进入下一关；共 5 关，通关或阵亡后可提交昵称上榜。
+**目标**：护住基地 🦅、击毁全部敌军后进入下一关；共 10 关，通关或阵亡后可提交昵称上榜。
 
 **道具**：⭐ 升级 · 💥 全屏清怪 · 🛡️ 基地铁墙 · ❤️ 加命 · 🕒 冻结敌军。
 
@@ -115,7 +148,7 @@ src/
 │   ├── constants.ts           tile size / 关卡时长 / AI 权重
 │   ├── types.ts               ECS 无关的实体形状定义
 │   ├── entities/              Tank · Bullet · PowerUp（纯数据 + 少量方法）
-│   ├── maps/                  stage-01 ~ stage-05 关卡布局与敌军编队
+│   ├── maps/                  stage-01 ~ stage-10 关卡布局与敌军编队
 │   ├── systems/               Input · Movement · Collision · AI · PowerUp · Spawn · Render · Audio
 │   └── utils/                 grid（BFS）、rng（可 seed 的随机）
 ├── hooks/                     useGameLoop / useKeyboard / useAudio / useTheme
