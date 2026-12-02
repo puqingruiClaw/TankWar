@@ -2,7 +2,8 @@
 set -eu
 cd -P "$(dirname "$0")/.."
 
-exec /usr/bin/python3 - <<'PY'
+exec /usr/bin/python3 - "$@" <<'PY'
+import argparse
 import ctypes
 import json
 import os
@@ -13,8 +14,12 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+parser = argparse.ArgumentParser(prog="bundle.sh", description="Build and sign the macOS app.")
+parser.add_argument("--dmg", action="store_true", help="also create a compressed installer disk image")
+args = parser.parse_args()
+
 manifest = Path("Cargo.toml").resolve()
-metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"]))
+metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"]))
 package = next(p for p in metadata["packages"] if Path(p["manifest_path"]) == manifest)
 macos = (package.get("metadata") or {}).get("macos", {})
 name, bundle_id = macos.get("display-name"), macos.get("bundle-id")
@@ -24,7 +29,7 @@ if not isinstance(bundle_id, str) or not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-
     raise SystemExit("Invalid package.metadata.macos.bundle-id (expected e.g. com.example.MyApp).")
 
 binary_name = package["name"]
-build = subprocess.check_output(["cargo", "build", "--release", "--bin", binary_name,
+build = subprocess.check_output(["cargo", "build", "--locked", "--release", "--bin", binary_name,
                                  "--message-format=json-render-diagnostics"], text=True)
 binary = next(m["executable"] for m in map(json.loads, build.splitlines())
               if m.get("package_id") == package["id"] and m.get("executable")
@@ -44,7 +49,14 @@ info = dict(CFBundlePackageType="APPL", CFBundleInfoDictionaryVersion="6.0",
             CFBundleVersion=version, CFBundleIconFile=icon_file, MacOSAppFrameGenerated=True)
 
 with tempfile.TemporaryDirectory(dir=output) as staging:
-    app = Path(staging) / destination.name
+    payload = Path(staging) / "payload"
+    payload.mkdir()
+    app = payload / destination.name
+    if args.dmg:
+        architectures = subprocess.check_output(["lipo", "-archs", binary], text=True).split()
+        image = output / f"{name}-{package['version']}-macOS-{'-'.join(architectures)}.dmg"
+        if os.path.lexists(image):
+            raise SystemExit(f"Disk image already exists: {image}")
     contents = app / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     resources = contents / "Resources"
@@ -63,6 +75,13 @@ with tempfile.TemporaryDirectory(dir=output) as staging:
     shutil.copy2(binary, contents / "MacOS" / binary_name)
     subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
     subprocess.run(["codesign", "--verify", "--strict", str(app)], check=True)
+
+    if args.dmg:
+        (payload / "Applications").symlink_to("/Applications")
+        staged_image = Path(staging) / "installer.dmg"
+        subprocess.run(["hdiutil", "create", "-quiet", "-fs", "HFS+", "-format", "UDZO",
+                        "-volname", name, "-srcfolder", str(payload), str(staged_image)], check=True)
+        subprocess.run(["hdiutil", "verify", "-quiet", str(staged_image)], check=True)
 
     # Publish a complete signed bundle, atomically swapping only our previous product.
     flag = 4  # RENAME_EXCL
@@ -85,5 +104,10 @@ with tempfile.TemporaryDirectory(dir=output) as staging:
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.renamex_np(os.fsencode(app), os.fsencode(destination), flag):
         raise OSError(ctypes.get_errno(), "Could not publish bundle", str(destination))
+    if args.dmg:
+        # A hard link publishes the finished image atomically and rejects filename collisions.
+        os.link(staged_image, image)
 print(destination)
+if args.dmg:
+    print(image)
 PY

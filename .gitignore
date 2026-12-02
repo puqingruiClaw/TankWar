@@ -1,17 +1,12 @@
-# Logs
-logs
+# Local logs
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
-coverage
 *.local
+
+# Environment files and local tool settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
 
 # Editor directories and files
 .vscode/*
