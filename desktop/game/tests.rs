@@ -69,6 +69,52 @@ fn a_turn_snaps_the_new_travel_axis_and_keeps_the_other_coordinate() {
 }
 
 #[test]
+fn labyrinth_turns_enter_one_tile_corridors_even_one_tick_early_or_late() {
+    for ticks in [80, 79, 81] {
+        let mut game = arena();
+        game.stage = 5;
+        game.map = LEVELS[game.stage].map;
+        // From spawn, turn at (4, 8), cross the passage and turn again at (8, 8).
+        for _ in 0..ticks {
+            game.step(Some(Dir::Up), false);
+        }
+        for _ in 0..ticks {
+            game.step(Some(Dir::Right), false);
+        }
+        assert_eq!(game.player.cell(), (8, 8), "after {ticks} ticks per leg");
+        assert_eq!(game.player.y, 8.0 * TILE);
+        for _ in 0..80 {
+            game.step(Some(Dir::Up), false);
+        }
+        assert_eq!(game.player.cell(), (8, 4));
+        assert_eq!(game.player.x, 8.0 * TILE);
+    }
+}
+
+#[test]
+fn a_straight_approach_only_centers_when_the_passage_is_open() {
+    let mut game = arena();
+    game.player.x = 6.0 * TILE - 2.0;
+    game.player.y = 2.0 * TILE;
+    game.map[4][5] = 1;
+    game.map[4][6] = 3;
+    game.map[4][7] = 2;
+
+    for _ in 0..40 {
+        game.step(Some(Dir::Down), false);
+    }
+    assert_eq!(game.player.x, 6.0 * TILE - 2.0);
+    assert_eq!(game.player.y, 3.0 * TILE);
+
+    game.map[4][6] = 0;
+    for _ in 0..45 {
+        game.step(Some(Dir::Down), false);
+    }
+    assert_eq!(game.player.x, 6.0 * TILE);
+    assert!(game.player.y > 5.0 * TILE);
+}
+
+#[test]
 fn firing_uses_cooldown_two_player_shots_and_level_three_steel_damage() {
     let mut game = arena();
     game.step(None, true);

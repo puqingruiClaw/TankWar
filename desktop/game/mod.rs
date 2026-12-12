@@ -171,10 +171,19 @@ impl Tank {
         let (dx, dy) = dir.delta();
         let x = self.x + dx as f32 * self.kind.speed() * STEP;
         let y = self.y + dy as f32 * self.kind.speed() * STEP;
-        if collision::can_occupy(map, x, y) {
-            self.x = x;
-            self.y = y;
-            return;
+        // Even a fractional offset can catch a side wall at a one-tile entrance.
+        // Try the straight step first, then center the tank across its lane.
+        let aligned = if dir.horizontal() {
+            (x, r as f32 * TILE)
+        } else {
+            (c as f32 * TILE, y)
+        };
+        for (next_x, next_y) in [(x, y), aligned] {
+            if collision::can_occupy(map, next_x, next_y) {
+                self.x = next_x;
+                self.y = next_y;
+                return;
+            }
         }
         // Stop exactly against the edge, even when the tick crosses it.
         let edge = |p: f32, d: i32| {
