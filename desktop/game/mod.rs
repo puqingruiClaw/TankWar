@@ -8,6 +8,8 @@ use crate::levels::LEVELS;
 
 pub const TILE: f32 = 32.0;
 pub const STEP: f32 = 1.0 / 60.0;
+// Allow for accumulated rounding error in repeated 1.6-pixel steps.
+const LANE_TOLERANCE: f32 = TILE / 4.0 + 0.001;
 const BOARD: f32 = 13.0 * TILE;
 const SHOT: f32 = 8.0;
 type Map = [[u8; 13]; 13];
@@ -155,35 +157,32 @@ impl Tank {
         let Some(dir) = input.or_else(|| (self.slide > 0.0).then_some(self.dir)) else {
             return;
         };
-        if dir.horizontal() != self.dir.horizontal() {
-            // On a turn, the arcade movement snaps the new travel axis to the grid.
-            let (x, y) = if dir.horizontal() {
-                ((self.x / TILE).round() * TILE, self.y)
-            } else {
-                (self.x, (self.y / TILE).round() * TILE)
-            };
-            if collision::can_occupy(map, x, y) {
-                self.x = x;
-                self.y = y;
-            }
-        }
         self.dir = dir;
         let (dx, dy) = dir.delta();
-        let x = self.x + dx as f32 * self.kind.speed() * STEP;
-        let y = self.y + dy as f32 * self.kind.speed() * STEP;
-        // Even a fractional offset can catch a side wall at a one-tile entrance.
-        // Try the straight step first, then center the tank across its lane.
-        let aligned = if dir.horizontal() {
-            (x, r as f32 * TILE)
+        let distance = self.kind.speed() * STEP;
+        let x = self.x + dx as f32 * distance;
+        let y = self.y + dy as f32 * distance;
+        if collision::can_occupy(map, x, y) {
+            self.x = x;
+            self.y = y;
+            return;
+        }
+        // At a clear entrance, spend part of this step aligning across the lane.
+        // Rounding along the travel axis can move a turning tank backwards.
+        let (shift_x, shift_y) = if dir.horizontal() {
+            (0.0, r as f32 * TILE - self.y)
         } else {
-            (c as f32 * TILE, y)
+            (c as f32 * TILE - self.x, 0.0)
         };
-        for (next_x, next_y) in [(x, y), aligned] {
-            if collision::can_occupy(map, next_x, next_y) {
-                self.x = next_x;
-                self.y = next_y;
-                return;
-            }
+        let offset = shift_x.abs() + shift_y.abs();
+        if offset > 0.0
+            && offset <= LANE_TOLERANCE
+            && collision::can_occupy(map, x + shift_x, y + shift_y)
+        {
+            let forward = (distance - offset).max(0.0);
+            self.x += shift_x.clamp(-distance, distance) + dx as f32 * forward;
+            self.y += shift_y.clamp(-distance, distance) + dy as f32 * forward;
+            return;
         }
         // Stop exactly against the edge, even when the tick crosses it.
         let edge = |p: f32, d: i32| {
@@ -294,7 +293,8 @@ pub struct Game {
     spawn_cursor: usize,
     spawn_ticks: u16,
     bonus_indices: [usize; 4],
-    fort_original: [u8; 5],
+    // During fortification, None marks a tile still waiting for a tank to leave.
+    fort_original: [Option<u8>; FORT_CELLS.len()],
     ending: Option<(Defeat, u16)>,
     clear_ticks: u16,
 }
@@ -325,7 +325,7 @@ impl Game {
             spawn_cursor: 0,
             spawn_ticks: 0,
             bonus_indices: [0; 4],
-            fort_original: [0; 5],
+            fort_original: [None; FORT_CELLS.len()],
             ending: None,
             clear_ticks: 0,
         };
@@ -361,6 +361,7 @@ impl Game {
         self.pickup = None;
         self.freeze = 0.0;
         self.shovel = 0.0;
+        self.fort_original.fill(None);
         self.spawned = 0;
         self.spawn_cursor = 0;
         self.spawn_ticks = 0;
@@ -421,6 +422,14 @@ impl Game {
         }
     }
 
+    fn tank_on_tile(&self, col: usize, row: usize) -> bool {
+        let (x, y) = (col as f32 * TILE, row as f32 * TILE);
+        self.enemies
+            .iter()
+            .chain(std::iter::once(&self.player))
+            .any(|t| t.alive && collision::overlap(x, y, TILE, t.x, t.y, TILE))
+    }
+
     fn spawn(&mut self) {
         if self.spawned == LEVELS[self.stage].queue.len() {
             return;
@@ -438,13 +447,8 @@ impl Game {
         for offset in 0..3 {
             let index = (self.spawn_cursor + offset) % 3;
             let col = [0, 6, 12][index];
-            let x = col as f32 * TILE;
-            if !collision::can_occupy(&self.map, x, 0.0)
-                || self
-                    .enemies
-                    .iter()
-                    .chain(std::iter::once(&self.player))
-                    .any(|t| t.alive && collision::overlap(x, 0.0, TILE, t.x, t.y, TILE))
+            if !collision::can_occupy(&self.map, col as f32 * TILE, 0.0)
+                || self.tank_on_tile(col, 0)
             {
                 continue;
             }
@@ -527,26 +531,42 @@ impl Game {
                 }
             }
             Power::Shovel => {
+                // A new pickup can rebuild a breach. Keep the original terrain
+                // for any steel that survived the previous activation.
                 for (i, &(c, r)) in FORT_CELLS.iter().enumerate() {
-                    if self.shovel <= 0.0 || self.map[r][c] != 2 {
-                        self.fort_original[i] = self.map[r][c];
+                    if self.map[r][c] != 2 {
+                        self.fort_original[i] = None;
                     }
-                    self.map[r][c] = 2;
                 }
                 self.shovel = 15.0;
+                self.fortify_free_tiles();
             }
         }
     }
+
+    fn fortify_free_tiles(&mut self) {
+        for (i, &(c, r)) in FORT_CELLS.iter().enumerate() {
+            if self.fort_original[i].is_none() && !self.tank_on_tile(c, r) {
+                self.fort_original[i] = Some(self.map[r][c]);
+                self.map[r][c] = 2;
+            }
+        }
+    }
+
     fn tick_fort(&mut self) {
         if self.shovel <= 0.0 {
             return;
         }
         self.shovel = (self.shovel - STEP).max(0.0);
-        if self.shovel <= 0.0 {
-            for (i, &(c, r)) in FORT_CELLS.iter().enumerate() {
-                if self.map[r][c] == 2 {
-                    self.map[r][c] = self.fort_original[i];
-                }
+        if self.shovel > 0.0 {
+            self.fortify_free_tiles();
+            return;
+        }
+        for (i, &(c, r)) in FORT_CELLS.iter().enumerate() {
+            if let Some(original) = self.fort_original[i].take()
+                && self.map[r][c] == 2
+            {
+                self.map[r][c] = original;
             }
         }
     }

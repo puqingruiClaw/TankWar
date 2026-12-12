@@ -58,30 +58,76 @@ fn movement_respects_terrain_edges_and_slides_on_ice() {
 }
 
 #[test]
-fn a_turn_snaps_the_new_travel_axis_and_keeps_the_other_coordinate() {
+fn a_turn_moves_one_step_in_the_requested_direction_without_rounding() {
     let mut game = arena();
     game.player.x = 44.0;
     game.player.y = 48.0;
     game.player.dir = Dir::Right;
     game.step(Some(Dir::Down), false);
     assert_eq!(game.player.x, 44.0);
-    assert!((game.player.y - (64.0 + 96.0 * STEP)).abs() < 0.001);
+    assert!((game.player.y - (48.0 + 96.0 * STEP)).abs() < 0.001);
+
+    let mut game = Game::new(17);
+    for _ in 0..7 {
+        game.step(Some(Dir::Up), false);
+    }
+    game.step(Some(Dir::Left), false);
+    let (x, y) = (game.player.x, game.player.y);
+    game.step(Some(Dir::Up), false);
+    assert_eq!(game.player.x, x);
+    assert!((game.player.y - (y - 96.0 * STEP)).abs() < 0.001);
 }
 
 #[test]
-fn labyrinth_turns_enter_one_tile_corridors_even_one_tick_early_or_late() {
-    for ticks in [80, 79, 81] {
+fn pushing_against_a_corner_does_not_jump_to_an_adjacent_lane() {
+    let mut game = Game::new(17);
+    for _ in 0..29 {
+        game.step(Some(Dir::Left), false);
+    }
+    let before = (game.player.x, game.player.y);
+    for _ in 0..10 {
+        game.step(Some(Dir::Up), false);
+    }
+    assert_eq!((game.player.x, game.player.y), before);
+    assert_eq!(game.player.dir, Dir::Up);
+}
+
+#[test]
+fn entering_a_narrow_lane_uses_the_normal_movement_budget() {
+    for offset in [-8.0, -1.0, 1.0, 8.0] {
+        let mut game = arena();
+        game.player.x = 6.0 * TILE + offset;
+        game.player.y = 5.0 * TILE;
+        game.map[4][5] = 1;
+        game.map[4][7] = 2;
+        for _ in 0..26 {
+            let (x, y) = (game.player.x, game.player.y);
+            game.step(Some(Dir::Up), false);
+            let p = &game.player;
+            assert!(p.y <= y);
+            assert!((p.x - x).abs() + (p.y - y) <= p.kind.speed() * STEP + 0.001);
+            assert!(collision::can_occupy(&game.map, p.x, p.y));
+        }
+        assert_eq!(game.player.x, 6.0 * TILE);
+        assert!(game.player.y < 4.0 * TILE);
+    }
+}
+
+#[test]
+fn labyrinth_turns_enter_one_tile_corridors_even_early_or_late() {
+    // Five ticks of travel equal the eight-pixel alignment limit.
+    for (up, right) in [(80, 80), (79, 79), (81, 81), (75, 85), (85, 85)] {
         let mut game = arena();
         game.stage = 5;
         game.map = LEVELS[game.stage].map;
         // From spawn, turn at (4, 8), cross the passage and turn again at (8, 8).
-        for _ in 0..ticks {
+        for _ in 0..up {
             game.step(Some(Dir::Up), false);
         }
-        for _ in 0..ticks {
+        for _ in 0..right {
             game.step(Some(Dir::Right), false);
         }
-        assert_eq!(game.player.cell(), (8, 8), "after {ticks} ticks per leg");
+        assert_eq!(game.player.cell(), (8, 8), "up {up}, right {right}");
         assert_eq!(game.player.y, 8.0 * TILE);
         for _ in 0..80 {
             game.step(Some(Dir::Up), false);
@@ -89,6 +135,20 @@ fn labyrinth_turns_enter_one_tile_corridors_even_one_tick_early_or_late() {
         assert_eq!(game.player.cell(), (8, 4));
         assert_eq!(game.player.x, 8.0 * TILE);
     }
+}
+
+#[test]
+fn approaching_a_wall_never_moves_backwards() {
+    let mut game = arena();
+    game.player.y = 0.0;
+    game.map[2][4] = 1;
+    for _ in 0..22 {
+        let before = game.player.y;
+        game.step(Some(Dir::Down), false);
+        assert!(game.player.y >= before);
+        assert!(game.player.y <= TILE);
+    }
+    assert_eq!(game.player.y, TILE);
 }
 
 #[test]
@@ -251,6 +311,57 @@ fn invulnerability_armor_kill_score_and_bonus_drop() {
     game.map = [[2; 13]; 13];
     game.spawn_pickup();
     assert!(game.pickup.is_none());
+}
+
+#[test]
+fn fortification_waits_for_the_player_to_leave_the_breach() {
+    let mut game = Game::new(17);
+    game.pickup = Some(Pickup {
+        x: 4.0 * TILE,
+        y: 11.0 * TILE,
+        kind: Power::Shovel,
+        lifetime: 10.0,
+    });
+    // Open two bricks from spawn and collect the shovel on the way out.
+    for dir in [Dir::Right, Dir::Up] {
+        game.step(Some(dir), true);
+        for _ in 0..20 {
+            game.step(Some(dir), false);
+        }
+    }
+    game.step(Some(Dir::Left), false);
+    assert_eq!(game.shovel, 15.0);
+    assert_eq!(game.map[11][5], 0);
+    assert_eq!(game.map[12][5], 2);
+    for _ in 0..20 {
+        game.step(Some(Dir::Left), false);
+        let p = &game.player;
+        assert!(collision::can_occupy(&game.map, p.x, p.y));
+    }
+    assert!(game.player.x <= 4.0 * TILE);
+    assert_eq!(game.map[11][5], 2);
+}
+
+#[test]
+fn fortification_defers_each_occupied_tile_and_respects_damage_and_expiry() {
+    let mut game = arena();
+    let mut enemy = Tank::spawn(Kind::Basic, 1, 5, 11);
+    enemy.x += TILE / 2.0;
+    game.enemies.push(enemy);
+    collect(&mut game, Power::Shovel);
+    collect(&mut game, Power::Shovel);
+    assert_eq!(&game.map[11][5..=7], &[0, 0, 2]);
+    game.enemies[0].x = 6.0 * TILE;
+    game.tick_fort();
+    assert_eq!(&game.map[11][5..=7], &[2, 0, 2]);
+    game.map[11][5] = 0;
+    game.tick_fort();
+    assert_eq!(game.map[11][5], 0);
+    game.shovel = STEP;
+    game.tick_fort();
+    game.enemies.clear();
+    game.tick_fort();
+    assert_eq!(&game.map[11][5..=7], &[0, 0, 0]);
 }
 
 #[test]

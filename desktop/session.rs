@@ -97,6 +97,7 @@ pub struct Session {
     pub notice: Option<String>,
     pub sounds: Vec<Cue>,
     store: Option<Store>,
+    unsaved_base: Option<Profile>,
     held: Vec<Key>,
     fire_pressed: bool,
     clear_ticks: u16,
@@ -131,6 +132,7 @@ impl Session {
             notice,
             sounds: Vec::new(),
             store,
+            unsaved_base: None,
             held: Vec::new(),
             fire_pressed: false,
             clear_ticks: 0,
@@ -138,12 +140,25 @@ impl Session {
     }
 
     fn update_profile<T>(&mut self, change: impl Fn(&mut Profile) -> T) -> T {
-        if let Some(store) = &self.store
-            && let Ok((profile, value)) = store.update(&change)
-        {
-            self.profile = profile;
-            self.notice = None;
-            return value;
+        if let Some(store) = &self.store {
+            let saved = store.update(|profile| {
+                if let Some(base) = &self.unsaved_base {
+                    profile.merge_changes(base, &self.profile);
+                }
+                change(profile)
+            });
+            if let Ok((profile, value)) = saved {
+                self.last_rank = self
+                    .last_rank
+                    .and_then(|rank| self.profile.scores.get(rank - 1))
+                    .and_then(|entry| profile.rank(entry));
+                self.profile = profile;
+                self.unsaved_base = None;
+                self.notice = None;
+                return value;
+            }
+            self.unsaved_base
+                .get_or_insert_with(|| self.profile.clone());
         }
         self.notice = Some("Changes saved for this session only".into());
         change(&mut self.profile)
@@ -356,6 +371,64 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_score_save_merges_with_other_scores_on_the_next_write() {
+        let directory = std::env::temp_dir().join(format!("tankwar-retry-{}", timestamp()));
+        let temporary = directory.join("profile.json.tmp");
+        std::fs::create_dir_all(&temporary).unwrap();
+        let mut session = Session::with_store(Some(Store::at(directory.clone())));
+        session.goto(Screen::NameEntry);
+        session.initials = "ACE".into();
+        session.game.score = 1400;
+        session.key_down(Key::Enter, false);
+        assert_eq!(session.last_rank, Some(1));
+        assert!(session.notice.is_some());
+        assert_eq!(session.profile.scores[0].score, 1400);
+
+        std::fs::remove_dir(&temporary).unwrap();
+        let other = Store::at(directory.clone());
+        other.update(|p| p.record("BOB", 2000, 2, 1)).unwrap();
+        session.key_down(Key::Char('m'), false);
+        assert!(session.notice.is_none());
+        assert_eq!(session.last_rank, Some(2));
+        assert_eq!(session.profile.scores[1].name, "ACE");
+        assert!(other.load().unwrap().muted);
+        session.key_down(Key::Char('m'), false);
+        let saved = other.load().unwrap();
+        assert_eq!(saved.scores.len(), 2);
+        assert_eq!(saved.scores[0].name, "BOB");
+        assert_eq!(saved.scores[1].score, 1400);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn failed_clear_and_mute_preserve_later_scores_from_another_session() {
+        let directory = std::env::temp_dir().join(format!("tankwar-clear-{}", timestamp()));
+        let other = Store::at(directory.clone());
+        other.update(|p| p.record("OLD", 100, 1, 1)).unwrap();
+        let mut session = Session::with_store(Some(Store::at(directory.clone())));
+        let temporary = directory.join("profile.json.tmp");
+        std::fs::create_dir(&temporary).unwrap();
+        session.act(Action::MenuItem(1));
+        session.act(Action::Clear);
+        session.act(Action::Clear);
+        session.act(Action::Mute);
+        assert!(session.profile.scores.is_empty() && session.profile.muted);
+
+        std::fs::remove_dir(&temporary).unwrap();
+        other.update(|p| p.record("NEW", 300, 2, 2)).unwrap();
+        session.goto(Screen::NameEntry);
+        session.game.score = 200;
+        session.act(Action::Submit);
+        let saved = other.load().unwrap();
+        assert!(saved.muted);
+        assert_eq!(saved.scores.len(), 2);
+        assert_eq!(saved.scores[0].name, "NEW");
+        assert_eq!(saved.scores[1].score, 200);
+        assert_eq!(session.last_rank, Some(2));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn menu_and_focus_clear_input_and_pause_time() {

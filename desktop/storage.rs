@@ -14,7 +14,7 @@ pub struct Entry {
     created: u64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
     pub muted: bool,
@@ -62,7 +62,29 @@ impl Profile {
         };
         self.scores.push(entry.clone());
         self.sort();
-        self.scores.iter().rposition(|e| *e == entry).map(|i| i + 1)
+        self.rank(&entry)
+    }
+
+    pub fn rank(&self, entry: &Entry) -> Option<usize> {
+        self.scores.iter().rposition(|e| e == entry).map(|i| i + 1)
+    }
+
+    /// Apply only local edits since the first failed save to the latest disk profile.
+    pub fn merge_changes(&mut self, base: &Self, local: &Self) {
+        if local.muted != base.muted {
+            self.muted = local.muted;
+        }
+        if local.volume != base.volume {
+            self.volume = local.volume;
+        }
+        // A pending clear only removes scores the player saw before clearing.
+        self.scores
+            .retain(|e| !base.scores.contains(e) || local.scores.contains(e));
+        for entry in &local.scores {
+            if !base.scores.contains(entry) && !self.scores.contains(entry) {
+                self.record(&entry.name, entry.score, entry.stage, entry.created);
+            }
+        }
     }
 }
 
@@ -144,6 +166,32 @@ mod tests {
         assert_eq!(p.scores.len(), 10);
         assert!(!p.qualifies(100));
         assert_eq!(p.record("xyz", 101, 1, 12), Some(4));
+    }
+
+    #[test]
+    fn retry_respects_an_external_clear_and_the_latest_top_ten() {
+        let mut base = Profile::default();
+        base.record("OLD", 9000, 1, 1);
+        let mut local = base.clone();
+        local.record("ACE", 550, 3, 2);
+        local.record("TIE", 200, 9, 3);
+
+        // Another instance cleared the board and filled it with new scores.
+        let mut latest = Profile {
+            muted: true,
+            volume: 0.3,
+            ..Profile::default()
+        };
+        for i in 1..=10 {
+            latest.record("NEW", 100 * i, 1, u64::from(i));
+        }
+        let mut expected = latest.clone();
+        assert_eq!(expected.record("ACE", 550, 3, 2), Some(6));
+        latest.merge_changes(&base, &local);
+        latest.merge_changes(&base, &local);
+        assert_eq!(latest.scores, expected.scores);
+        assert!(latest.muted);
+        assert_eq!(latest.volume, 0.3);
     }
 
     #[test]

@@ -14,7 +14,9 @@ pub(super) fn overlap(
 // Rectangles are half-open: touching a tile edge is legal. Clamp projectiles at the board edge.
 fn cells(x: f32, y: f32, size: f32) -> impl Iterator<Item = (usize, usize)> {
     let range = move |p: f32| {
-        ((p / TILE).floor() as i32).max(0)..(((p + size) / TILE).ceil() as i32).min(13)
+        // Adding the width in f32 can round a small overlap back to the tile edge.
+        let end = (f64::from(p) + f64::from(size)) / f64::from(TILE);
+        ((p / TILE).floor() as i32).max(0)..(end.ceil() as i32).min(13)
     };
     range(y).flat_map(move |r| range(x).map(move |c| (c as usize, r as usize)))
 }
